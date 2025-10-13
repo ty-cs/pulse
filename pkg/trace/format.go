@@ -8,9 +8,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+const MaxWidth = 40
+
 var (
 	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3"))
-	barStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Width(36)
+	barStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Width(MaxWidth)
 )
 
 // FormatResult formats the tracing result into a human-readable string.
@@ -36,7 +38,7 @@ func FormatResult(result *Result) string {
 
 func formatBar(label string, value, total time.Duration) string {
 	percentage := float64(value) / float64(total)
-	barWidth := int(percentage * 40)
+	barWidth := int(percentage * MaxWidth)
 
 	bar := ""
 	for i := 0; i < barWidth; i++ {
