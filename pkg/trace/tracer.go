@@ -78,10 +78,19 @@ func Request(url string) (*Result, string, error) {
 				result.ResolvedIPs = append(result.ResolvedIPs, ip.String())
 			}
 		},
+		// ConnectStart is called multiple times when a connection is attempted on multiple networks.
+		// This can happen with IPv4 and IPv6 ("Happy Eyeballs").
+		// We only want to record the start time of the first attempt.
 		ConnectStart: func(network, addr string) {
-			connect = time.Now()
+			if connect.IsZero() {
+				connect = time.Now()
+			}
 		},
 		ConnectDone: func(network, addr string, err error) {
+			if err != nil {
+				err = fmt.Errorf("failed to connect to %s: %w", addr, err)
+				return
+			}
 			result.TCPConnection = time.Since(connect)
 			result.RemoteAddr = addr
 		},
@@ -89,6 +98,10 @@ func Request(url string) (*Result, string, error) {
 			tlsHandshake = time.Now()
 		},
 		TLSHandshakeDone: func(state tls.ConnectionState, err error) {
+			if err != nil {
+				err = fmt.Errorf("TLS handshake failed: %w", err)
+				return
+			}
 			result.TLSHandshake = time.Since(tlsHandshake)
 			result.TLSVersion = state.Version
 			result.CipherSuite = state.CipherSuite
@@ -108,6 +121,7 @@ func Request(url string) (*Result, string, error) {
 	start = time.Now()
 
 	client := &http.Client{
+		Timeout: 30 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
