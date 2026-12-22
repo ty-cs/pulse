@@ -27,6 +27,13 @@ type Result struct {
 	ContentTransfer  time.Duration
 	Total            time.Duration
 
+	// When each phase began, measured from the start of the request
+	DNSStart      time.Duration
+	TCPStart      time.Duration
+	TLSStart      time.Duration
+	ServerStart   time.Duration
+	TransferStart time.Duration
+
 	// Detailed connection info
 	ResolvedIPs      []string
 	RemoteAddr       string
@@ -199,9 +206,14 @@ func Request(url string) (*Result, string, error) {
 		result.DNSLookup = elapsed(dnsStart, dnsDone)
 		result.TCPConnection = elapsed(connectStart, connectDone)
 		result.TLSHandshake = elapsed(tlsStart, tlsDone)
+		result.DNSStart = elapsed(start, dnsStart)
+		result.TCPStart = elapsed(start, connectStart)
+		result.TLSStart = elapsed(start, tlsStart)
 	}
 	result.ServerProcessing = elapsed(wroteRequest, firstByte)
 	result.ContentTransfer = elapsed(firstByte, end)
+	result.ServerStart = elapsed(start, wroteRequest)
+	result.TransferStart = elapsed(start, firstByte)
 
 	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
 		return result, "", nil

@@ -127,12 +127,6 @@ func TestReusedConnectionKeepsDetails(t *testing.T) {
 		t.Errorf("TLS details = %x, %x; want the first hop's %x, %x",
 			second.TLSVersion, second.CipherSuite, first.TLSVersion, first.CipherSuite)
 	}
-	if got := strings.Count(FormatResult(first), "] reused"); got != 0 {
-		t.Errorf("first hop shows %d reused phases, want 0", got)
-	}
-	if got := strings.Count(FormatResult(second), "] reused"); got != 3 {
-		t.Errorf("second hop shows %d reused phases, want 3", got)
-	}
 }
 
 func TestContentSizeIsCompressedSize(t *testing.T) {
@@ -185,6 +179,10 @@ func TestPhaseTimings(t *testing.T) {
 	}
 	if r.TCPConnection <= 0 {
 		t.Errorf("TCPConnection = %v, want > 0", r.TCPConnection)
+	}
+	if r.TCPStart+r.TCPConnection > r.ServerStart || r.ServerStart+r.ServerProcessing > r.TransferStart ||
+		r.TransferStart+r.ContentTransfer != r.Total {
+		t.Errorf("phases overlap or do not end with the total: %+v", r)
 	}
 	sum := r.DNSLookup + r.TCPConnection + r.TLSHandshake + r.ServerProcessing + r.ContentTransfer
 	if sum > r.Total {

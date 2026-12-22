@@ -8,8 +8,8 @@ Pulse is a command-line interface (CLI) tool for tracing HTTP requests and visua
 ## Features
 
 - **Detailed Timing Analysis**: Get granular insights into every step of an HTTP request.
-- **Automatic Redirects**: Follows up to 10 HTTP redirects and provides a trace for each one.
-- **Styled Output**: Uses `lipgloss` to present the information in a clean, readable, and colorful format in your terminal.
+- **Automatic Redirects**: Follows up to 10 HTTP redirects and shows the status and time of each one.
+- **Waterfall Chart**: Shows when each phase started and how long it took, in color and sized to your terminal. Piped output is plain text.
 - **Connection Details**: Shows resolved IP addresses, remote address, and whether the connection was reused.
 - **TLS Information**: Displays the TLS version and cipher suite used for the connection.
 
@@ -49,21 +49,28 @@ pulse https://www.google.com
 ### Example Output
 
 ```
-  % pulse https://www.google.com
-Trace for https://www.google.com
-Timing Breakdown:
-DNS Lookup           [                                        ] 2.10175ms
-  Resolved IPs: [142.250.193.228 2404:6800:4001:804::2004]
-TCP Connection       [#######                                 ] 16.48675ms
-  Remote Addr: 142.250.193.228:443 (reused: false)
-TLS Handshake        [#########                               ] 22.119292ms
-  TLS Version: TLS 1.3, Cipher: TLS_AES_128_GCM_SHA256
-Server Processing    [#####################                   ] 49.226ms
-  HTTP Status: 200, Protocol: HTTP/2.0
-Content Transfer     [#                                       ] 2.350417ms
-  Content Size: 18266 bytes, Speed: 7589.25 KB/s
+$ pulse https://www.google.com
+https://www.google.com
+200 OK · HTTP/2.0 · 17.8 KB · 92.8ms
 
-Total: 92.797583ms
+DNS       █                                            2.1ms    2%
+TCP        ███████                                    16.5ms   18%
+TLS               ██████████                          22.1ms   24%
+Server                      █████████████████████     49.2ms   53%
+Transfer                                         █     2.4ms    3%
+
+Address   142.250.193.228:443
+Resolved  142.250.193.228, 2404:6800:4001:804::2004
+Security  TLS 1.3 · AES_128_GCM_SHA256
+Speed     7.3 MB/s
+```
+
+Each bar starts when its phase began, so you can see where the time went. The slowest phase is bold.
+
+Redirects are summarized in one line each, followed by the breakdown of the final response. Use `--verbose` (`-v`) to see the full breakdown of every redirect:
+
+```sh
+pulse -v google.com
 ```
 
 ## License

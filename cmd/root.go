@@ -7,9 +7,12 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 	"github.com/ty-cs/pulse/pkg/trace"
 )
+
+var verbose bool
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
@@ -24,19 +27,50 @@ Usage:
 	Run: func(cmd *cobra.Command, args []string) {
 		// On failure, results still holds every hop that completed.
 		results, err := trace.Trace(normalizeURL(args[0]))
-		for i, result := range results {
-			if i > 0 {
-				fmt.Println()
-			}
-			// Lip Gloss's Println drops colors when the output is not a terminal.
-			_, _ = lipgloss.Println(trace.FormatResult(result))
-		}
+		// Lip Gloss's Print drops colors when the output is not a terminal.
+		_, _ = lipgloss.Print(render(results, err != nil, verbose, barWidth()))
 
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
 	},
+}
+
+func init() {
+	rootCmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "show the full breakdown of every redirect")
+}
+
+// render lays out the completed hops. Redirects are summarized in one line each, and the final
+// response gets the full breakdown. If the trace failed there is no final response to show.
+func render(results []*trace.Result, failed, verbose bool, barWidth int) string {
+	if len(results) == 0 {
+		return ""
+	}
+	if verbose {
+		blocks := make([]string, len(results))
+		for i, result := range results {
+			blocks[i] = trace.FormatResult(result, barWidth)
+		}
+		return strings.Join(blocks, "\n")
+	}
+	if failed {
+		return trace.FormatHops(results)
+	}
+	output := trace.FormatResult(results[len(results)-1], barWidth)
+	if len(results) > 1 {
+		output = trace.FormatHops(results) + "\n" + output
+	}
+	return output
+}
+
+// barWidth fits the chart to the terminal, or uses the default when the output is piped.
+func barWidth() int {
+	width, _, err := term.GetSize(os.Stdout.Fd())
+	if err != nil || width <= 0 {
+		return trace.DefaultBarWidth
+	}
+	return min(max(width-trace.LabelsWidth, trace.MinBarWidth), trace.MaxBarWidth)
 }
 
 // normalizeURL adds the http scheme to a URL that has none. Schemes are case-insensitive.
