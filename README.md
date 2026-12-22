@@ -43,7 +43,7 @@ pulse [url]
 ### Example
 
 ```sh
-pulse pulse https://www.google.com
+pulse https://www.google.com
 ```
 
 ### Example Output

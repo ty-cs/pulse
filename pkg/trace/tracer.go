@@ -3,12 +3,20 @@ package trace
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"sync"
 	"time"
 )
+
+// MaxRedirects is the number of redirects Trace follows before giving up.
+const MaxRedirects = 10
+
+// ErrTooManyRedirects is returned by Trace when a URL redirects more than MaxRedirects times.
+var ErrTooManyRedirects = fmt.Errorf("stopped after %d redirects", MaxRedirects)
 
 // Result holds the timing and connection data for a request.
 type Result struct {
@@ -33,92 +41,121 @@ type Result struct {
 	Protocol   string
 	URL        string
 
-	// Transfer Info
+	// Transfer Info. ContentSize counts the bytes received, before any decompression.
 	ContentSize int64
 }
 
 // Trace performs a network request and captures detailed timing metrics, following redirects.
+// If a hop fails, the results of the hops that completed are returned along with the error.
 func Trace(initialURL string) ([]*Result, error) {
 	var results []*Result
 	url := initialURL
 
-	for i := 0; i < 10; i++ { // Limit redirects to 10
+	for i := 0; i <= MaxRedirects; i++ {
 		result, nextURL, err := Request(url)
 		if err != nil {
-			return nil, err
+			return results, err
 		}
 		results = append(results, result)
-
 		if nextURL == "" {
-			break
+			return results, nil
 		}
 		url = nextURL
 	}
 
-	return results, nil
+	return results, ErrTooManyRedirects
 }
 
 // Request performs a single network request and captures detailed timing metrics.
+// It also returns the absolute URL of the next hop if the response is a redirect.
 func Request(url string) (*Result, string, error) {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to create request: %w", err)
 	}
 
-	var start, connect, dns, tlsHandshake, serverProcessingStart time.Time
+	// Asking for gzip explicitly stops the transport from decompressing the body,
+	// so that the size and speed reflect what was sent over the network.
+	req.Header.Set("Accept-Encoding", "gzip")
+
+	// The callbacks run on the transport's goroutines, in no guaranteed order between them,
+	// and may still run after the request is done. They only record times and addresses under
+	// the lock; durations are computed once the response has been read.
+	var (
+		mu                        sync.Mutex
+		dnsStart, dnsDone         time.Time
+		connectStart, connectDone time.Time
+		tlsStart, tlsDone         time.Time
+		wroteRequest, firstByte   time.Time
+		resolvedIPs               []string
+		remoteAddr                string
+		reused                    bool
+	)
 	result := &Result{URL: url}
 
 	trace := &httptrace.ClientTrace{
 		DNSStart: func(info httptrace.DNSStartInfo) {
-			dns = time.Now()
+			mu.Lock()
+			defer mu.Unlock()
+			dnsStart = time.Now()
 		},
 		DNSDone: func(info httptrace.DNSDoneInfo) {
-			result.DNSLookup = time.Since(dns)
+			mu.Lock()
+			defer mu.Unlock()
+			dnsDone = time.Now()
+			resolvedIPs = nil
 			for _, ip := range info.Addrs {
-				result.ResolvedIPs = append(result.ResolvedIPs, ip.String())
+				resolvedIPs = append(resolvedIPs, ip.String())
 			}
 		},
-		// ConnectStart is called multiple times when a connection is attempted on multiple networks.
-		// This can happen with IPv4 and IPv6 ("Happy Eyeballs").
-		// We only want to record the start time of the first attempt.
+		// With "Happy Eyeballs", IPv4 and IPv6 connections are attempted in parallel. The phase
+		// runs from the start of the first attempt to the first success, which is the one used.
 		ConnectStart: func(network, addr string) {
-			if connect.IsZero() {
-				connect = time.Now()
+			mu.Lock()
+			defer mu.Unlock()
+			if connectStart.IsZero() {
+				connectStart = time.Now()
 			}
 		},
 		ConnectDone: func(network, addr string, err error) {
-			if err != nil {
-				err = fmt.Errorf("failed to connect to %s: %w", addr, err)
-				return
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil && connectDone.IsZero() {
+				connectDone = time.Now()
 			}
-			result.TCPConnection = time.Since(connect)
-			result.RemoteAddr = addr
 		},
 		TLSHandshakeStart: func() {
-			tlsHandshake = time.Now()
+			mu.Lock()
+			defer mu.Unlock()
+			tlsStart = time.Now()
 		},
 		TLSHandshakeDone: func(state tls.ConnectionState, err error) {
-			if err != nil {
-				err = fmt.Errorf("TLS handshake failed: %w", err)
-				return
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				tlsDone = time.Now()
 			}
-			result.TLSHandshake = time.Since(tlsHandshake)
-			result.TLSVersion = state.Version
-			result.CipherSuite = state.CipherSuite
-		},
-		WroteRequest: func(info httptrace.WroteRequestInfo) {
-			serverProcessingStart = time.Now()
-		},
-		GotFirstResponseByte: func() {
-			result.ServerProcessing = time.Since(serverProcessingStart)
 		},
 		GotConn: func(connInfo httptrace.GotConnInfo) {
-			result.ConnectionReused = connInfo.Reused
+			mu.Lock()
+			defer mu.Unlock()
+			reused = connInfo.Reused
+			remoteAddr = connInfo.Conn.RemoteAddr().String()
+		},
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			mu.Lock()
+			defer mu.Unlock()
+			wroteRequest = time.Now()
+		},
+		GotFirstResponseByte: func() {
+			mu.Lock()
+			defer mu.Unlock()
+			firstByte = time.Now()
 		},
 	}
 
 	req = req.WithContext(httptrace.WithClientTrace(context.Background(), trace))
-	start = time.Now()
+	start := time.Now()
 
 	client := &http.Client{
 		Timeout: 30 * time.Second,
@@ -140,20 +177,51 @@ func Request(url string) (*Result, string, error) {
 
 	result.StatusCode = resp.StatusCode
 	result.Protocol = resp.Proto
+	if resp.TLS != nil { // Also set when the connection is reused
+		result.TLSVersion = resp.TLS.Version
+		result.CipherSuite = resp.TLS.CipherSuite
+	}
 
-	transferStart := time.Now()
 	size, err := io.Copy(io.Discard, resp.Body)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to read response body: %w", err)
 	}
-	result.ContentTransfer = time.Since(transferStart)
+	end := time.Now()
 	result.ContentSize = size
-	result.Total = time.Since(start)
+	result.Total = end.Sub(start)
 
-	nextURL := ""
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		nextURL = resp.Header.Get("Location")
+	mu.Lock()
+	defer mu.Unlock()
+	result.ConnectionReused = reused
+	result.RemoteAddr = remoteAddr
+	if !reused {
+		result.ResolvedIPs = resolvedIPs
+		result.DNSLookup = elapsed(dnsStart, dnsDone)
+		result.TCPConnection = elapsed(connectStart, connectDone)
+		result.TLSHandshake = elapsed(tlsStart, tlsDone)
+	}
+	result.ServerProcessing = elapsed(wroteRequest, firstByte)
+	result.ContentTransfer = elapsed(firstByte, end)
+
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return result, "", nil
+	}
+	location, err := resp.Location() // Resolves relative locations
+	if errors.Is(err, http.ErrNoLocation) {
+		return result, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid redirect location: %w", err)
 	}
 
-	return result, nextURL, nil
+	return result, location.String(), nil
+}
+
+// elapsed returns the time between two events, or 0 if either did not happen or if they were
+// recorded out of order, which is possible when a response arrives almost instantly.
+func elapsed(from, to time.Time) time.Duration {
+	if from.IsZero() || to.IsZero() || to.Before(from) {
+		return 0
+	}
+	return to.Sub(from)
 }

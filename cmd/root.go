@@ -21,27 +21,32 @@ Usage:
   pulse https://example.com`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
-		url := args[0]
-		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			if ip := net.ParseIP(url); ip != nil && ip.To4() == nil { // is IPv6
-				url = fmt.Sprintf("http://[%s]", url)
-			} else {
-				url = "http://" + url
-			}
-		}
-		results, err := trace.Trace(url)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
-
+		// On failure, results still holds every hop that completed.
+		results, err := trace.Trace(normalizeURL(args[0]))
 		for i, result := range results {
 			if i > 0 {
 				fmt.Println()
 			}
 			fmt.Println(trace.FormatResult(result))
 		}
+
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
 	},
+}
+
+// normalizeURL adds the http scheme to a URL that has none. Schemes are case-insensitive.
+func normalizeURL(url string) string {
+	lower := strings.ToLower(url)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return url
+	}
+	if ip := net.ParseIP(url); ip != nil && ip.To4() == nil { // is IPv6
+		return fmt.Sprintf("http://[%s]", url)
+	}
+	return "http://" + url
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.

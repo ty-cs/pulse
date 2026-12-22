@@ -21,19 +21,33 @@ func FormatResult(result *Result) string {
 
 	output += fmt.Sprintf("%s %s\n", titleStyle.Render("Trace for"), result.URL)
 	output += fmt.Sprintf("%s\n", titleStyle.Render("Timing Breakdown:"))
-	output += formatBar("DNS Lookup", result.DNSLookup, result.Total)
-	output += fmt.Sprintf("  Resolved IPs: %v\n", result.ResolvedIPs)
-	output += formatBar("TCP Connection", result.TCPConnection, result.Total)
+	if result.ConnectionReused {
+		output += formatReused("DNS Lookup")
+		output += formatReused("TCP Connection")
+	} else {
+		output += formatBar("DNS Lookup", result.DNSLookup, result.Total)
+		output += fmt.Sprintf("  Resolved IPs: %v\n", result.ResolvedIPs)
+		output += formatBar("TCP Connection", result.TCPConnection, result.Total)
+	}
 	output += fmt.Sprintf("  Remote Addr: %s (reused: %v)\n", result.RemoteAddr, result.ConnectionReused)
-	output += formatBar("TLS Handshake", result.TLSHandshake, result.Total)
+	if result.ConnectionReused && result.TLSVersion != 0 {
+		output += formatReused("TLS Handshake")
+	} else {
+		output += formatBar("TLS Handshake", result.TLSHandshake, result.Total)
+	}
 	output += fmt.Sprintf("  TLS Version: %s, Cipher: %s\n", tlsVersionToString(result.TLSVersion), tlsCipherSuiteToString(result.CipherSuite))
 	output += formatBar("Server Processing", result.ServerProcessing, result.Total)
 	output += fmt.Sprintf("  HTTP Status: %d, Protocol: %s\n", result.StatusCode, result.Protocol)
 	output += formatBar("Content Transfer", result.ContentTransfer, result.Total)
-	output += fmt.Sprintf("  Content Size: %d bytes, Speed: %.2f KB/s\n", result.ContentSize, float64(result.ContentSize)/result.ContentTransfer.Seconds()/1024)
+	output += fmt.Sprintf("  Content Size: %d bytes, Speed: %.2f KB/s\n", result.ContentSize, speedKBps(result.ContentSize, result.ContentTransfer))
 	output += fmt.Sprintf("\n%s: %v\n", titleStyle.Render("Total"), result.Total)
 
 	return output
+}
+
+// formatReused formats a phase that was skipped because an open connection was reused.
+func formatReused(label string) string {
+	return fmt.Sprintf("%-20s [%s] reused\n", label, barStyle.Render(""))
 }
 
 func formatBar(label string, value, total time.Duration) string {
@@ -46,6 +60,14 @@ func formatBar(label string, value, total time.Duration) string {
 	}
 
 	return fmt.Sprintf("%-20s [%s] %v\n", label, barStyle.Render(bar), value)
+}
+
+// speedKBps returns 0 when the transfer was too short to measure.
+func speedKBps(size int64, duration time.Duration) float64 {
+	if duration <= 0 {
+		return 0
+	}
+	return float64(size) / duration.Seconds() / 1024
 }
 
 func tlsVersionToString(version uint16) string {
