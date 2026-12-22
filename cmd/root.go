@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 	"github.com/ty-cs/pulse/pkg/trace"
 )
@@ -27,7 +28,8 @@ Usage:
 			if i > 0 {
 				fmt.Println()
 			}
-			fmt.Println(trace.FormatResult(result))
+			// Lip Gloss's Println drops colors when the output is not a terminal.
+			_, _ = lipgloss.Println(trace.FormatResult(result))
 		}
 
 		if err != nil {

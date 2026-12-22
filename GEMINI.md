@@ -10,7 +10,7 @@ The tool is built using the `cobra` library for its command structure and `lipgl
 
 ### Prerequisites
 
-- Go 1.25 or higher
+- Go 1.26 or higher
 
 ### Building from source
 
