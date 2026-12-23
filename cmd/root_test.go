@@ -27,7 +27,7 @@ func TestRender(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got := render(tt.results, tt.failed, tt.verbose, trace.DefaultBarWidth)
-		if charts := strings.Count(got, "Server"); charts != tt.charts {
+		if charts := strings.Count(got, "Server  "); charts != tt.charts {
 			t.Errorf("%s: %d charts, want %d:\n%s", tt.name, charts, tt.charts, got)
 		}
 		if urls := strings.Count(got, "http://"); urls != tt.urls {

@@ -26,11 +26,11 @@ func TestFormatResult(t *testing.T) {
 	want := `https://www.google.com
 200 OK · HTTP/2.0 · 17.8 KB · 92.8ms
 
-DNS       █                                            2.1ms    2%
-TCP        ███████                                    16.5ms   18%
-TLS               ██████████                          22.1ms   24%
-Server                      █████████████████████     49.2ms   53%
-Transfer                                         █     2.4ms    3%
+DNS       ▆                                            2.1ms    2%
+TCP        ▆▆▆▆▆▆▆                                    16.5ms   18%
+TLS               ▆▆▆▆▆▆▆▆▆▆                          22.1ms   24%
+Server                      ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆     49.2ms   53%
+Transfer                                         ▆     2.4ms    3%
 
 Address   142.250.193.228:443
 Resolved  142.250.193.228, 2404:6800:4001:804::2004
@@ -60,7 +60,7 @@ func TestFormatResultHidesSkippedPhases(t *testing.T) {
 func TestChartRowsFitWidth(t *testing.T) {
 	for _, width := range []int{MinBarWidth, 23, MaxBarWidth} {
 		for _, line := range strings.Split(FormatResult(sample(), width), "\n") {
-			if strings.Contains(line, "█") && ansi.StringWidth(line) != width+LabelsWidth {
+			if strings.Contains(line, "▆") && ansi.StringWidth(line) != width+LabelsWidth {
 				t.Errorf("row is %d columns, want %d: %q", ansi.StringWidth(line), width+LabelsWidth, line)
 			}
 		}
@@ -73,7 +73,7 @@ func TestFormatBarStaysInBounds(t *testing.T) {
 	} {
 		for _, total := range []time.Duration{0, ms(10)} {
 			bar := ansi.Strip(formatBar(p, total, 20))
-			if ansi.StringWidth(bar) != 20 || !strings.Contains(bar, "█") {
+			if ansi.StringWidth(bar) != 20 || !strings.Contains(bar, "▆") {
 				t.Errorf("formatBar(%+v, %v) = %q", p, total, bar)
 			}
 		}

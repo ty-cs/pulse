@@ -3,6 +3,7 @@ package trace
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,9 @@ import (
 
 // MaxRedirects is the number of redirects Trace follows before giving up.
 const MaxRedirects = 10
+
+// Timeout limits each request, from the DNS lookup to the end of the response.
+const Timeout = 30 * time.Second
 
 // ErrTooManyRedirects is returned by Trace when a URL redirects more than MaxRedirects times.
 var ErrTooManyRedirects = fmt.Errorf("stopped after %d redirects", MaxRedirects)
@@ -36,17 +40,21 @@ type Result struct {
 
 	// Detailed connection info
 	ResolvedIPs      []string
+	LocalAddr        string
 	RemoteAddr       string
 	ConnectionReused bool
 
 	// TLS Info
 	TLSVersion  uint16
 	CipherSuite uint16
+	ALPN        string            // Negotiated application protocol, such as "h2"
+	Certificate *x509.Certificate // The server's own certificate
 
 	// HTTP Info
 	StatusCode int
 	Protocol   string
 	URL        string
+	Header     http.Header
 
 	// Transfer Info. ContentSize counts the bytes received, before any decompression.
 	ContentSize int64
@@ -95,7 +103,7 @@ func Request(url string) (*Result, string, error) {
 		tlsStart, tlsDone         time.Time
 		wroteRequest, firstByte   time.Time
 		resolvedIPs               []string
-		remoteAddr                string
+		localAddr, remoteAddr     string
 		reused                    bool
 	)
 	result := &Result{URL: url}
@@ -147,6 +155,7 @@ func Request(url string) (*Result, string, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			reused = connInfo.Reused
+			localAddr = connInfo.Conn.LocalAddr().String()
 			remoteAddr = connInfo.Conn.RemoteAddr().String()
 		},
 		WroteRequest: func(info httptrace.WroteRequestInfo) {
@@ -165,7 +174,7 @@ func Request(url string) (*Result, string, error) {
 	start := time.Now()
 
 	client := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout: Timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -184,9 +193,14 @@ func Request(url string) (*Result, string, error) {
 
 	result.StatusCode = resp.StatusCode
 	result.Protocol = resp.Proto
+	result.Header = resp.Header
 	if resp.TLS != nil { // Also set when the connection is reused
 		result.TLSVersion = resp.TLS.Version
 		result.CipherSuite = resp.TLS.CipherSuite
+		result.ALPN = resp.TLS.NegotiatedProtocol
+		if len(resp.TLS.PeerCertificates) > 0 {
+			result.Certificate = resp.TLS.PeerCertificates[0]
+		}
 	}
 
 	size, err := io.Copy(io.Discard, resp.Body)
@@ -200,6 +214,7 @@ func Request(url string) (*Result, string, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	result.ConnectionReused = reused
+	result.LocalAddr = localAddr
 	result.RemoteAddr = remoteAddr
 	if !reused {
 		result.ResolvedIPs = resolvedIPs

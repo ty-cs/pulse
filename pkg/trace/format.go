@@ -33,7 +33,7 @@ var (
 )
 
 type phase struct {
-	label           string
+	label, name     string // Short name for the chart, and full name for the verbose timings
 	color           string
 	start, duration time.Duration
 }
@@ -41,9 +41,9 @@ type phase struct {
 // phases returns the phases that took place. The server and transfer phases always do.
 func phases(r *Result) []phase {
 	all := []phase{
-		{"DNS", "6", r.DNSStart, r.DNSLookup},
-		{"TCP", "3", r.TCPStart, r.TCPConnection},
-		{"TLS", "5", r.TLSStart, r.TLSHandshake},
+		{"DNS", "DNS lookup", "6", r.DNSStart, r.DNSLookup},
+		{"TCP", "TCP connection", "3", r.TCPStart, r.TCPConnection},
+		{"TLS", "TLS handshake", "5", r.TLSStart, r.TLSHandshake},
 	}
 	var shown []phase
 	for _, p := range all {
@@ -52,13 +52,18 @@ func phases(r *Result) []phase {
 		}
 	}
 	return append(shown,
-		phase{"Server", "2", r.ServerStart, r.ServerProcessing},
-		phase{"Transfer", "4", r.TransferStart, r.ContentTransfer},
+		phase{"Server", "Server processing", "2", r.ServerStart, r.ServerProcessing},
+		phase{"Transfer", "Content transfer", "4", r.TransferStart, r.ContentTransfer},
 	)
 }
 
-// FormatResult formats one request as a waterfall chart whose bars are barWidth columns wide.
+// FormatResult formats one request as a waterfall chart, followed by the main connection details.
+// The chart's bars are barWidth columns wide.
 func FormatResult(r *Result, barWidth int) string {
+	return formatChart(r, barWidth) + "\n" + formatSummary(r)
+}
+
+func formatChart(r *Result, barWidth int) string {
 	var b strings.Builder
 
 	fmt.Fprintln(&b, boldStyle.Render(r.URL))
@@ -87,7 +92,11 @@ func FormatResult(r *Result, barWidth int) string {
 			dimStyle.Render(fmt.Sprintf("%*.0f%%", percentWidth-1, percent)))
 	}
 
-	b.WriteString("\n")
+	return b.String()
+}
+
+func formatSummary(r *Result) string {
+	var b strings.Builder
 	detail := func(label, value string) {
 		fmt.Fprintf(&b, "%s%s\n", dimStyle.Render(fmt.Sprintf("%-*s", labelWidth, label)), value)
 	}
@@ -133,7 +142,8 @@ func FormatHops(results []*Result) string {
 	return b.String()
 }
 
-// formatBar draws a phase at its place in the request. Every phase gets at least one block.
+// formatBar draws a phase at its place in the request. Every phase gets at least one block. The
+// blocks are not quite full height, which keeps neighbouring rows apart.
 func formatBar(p phase, total time.Duration, width int) string {
 	column := func(d time.Duration) int {
 		if total <= 0 {
@@ -145,7 +155,7 @@ func formatBar(p phase, total time.Duration, width int) string {
 	end := min(max(column(p.start+p.duration), start+1), width)
 
 	return strings.Repeat(" ", start) +
-		lipgloss.NewStyle().Foreground(lipgloss.Color(p.color)).Render(strings.Repeat("█", end-start)) +
+		lipgloss.NewStyle().Foreground(lipgloss.Color(p.color)).Render(strings.Repeat("▆", end-start)) +
 		strings.Repeat(" ", width-end)
 }
 

@@ -40,6 +40,8 @@ To trace a URL, simply pass it as an argument to the `pulse` command:
 pulse [url]
 ```
 
+The scheme is optional and defaults to `http://`.
+
 ### Example
 
 ```sh
@@ -53,11 +55,11 @@ $ pulse https://www.google.com
 https://www.google.com
 200 OK · HTTP/2.0 · 17.8 KB · 92.8ms
 
-DNS       █                                            2.1ms    2%
-TCP        ███████                                    16.5ms   18%
-TLS               ██████████                          22.1ms   24%
-Server                      █████████████████████     49.2ms   53%
-Transfer                                         █     2.4ms    3%
+DNS       ▆                                            2.1ms    2%
+TCP        ▆▆▆▆▆▆▆                                    16.5ms   18%
+TLS               ▆▆▆▆▆▆▆▆▆▆                          22.1ms   24%
+Server                      ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆     49.2ms   53%
+Transfer                                         ▆     2.4ms    3%
 
 Address   142.250.193.228:443
 Resolved  142.250.193.228, 2404:6800:4001:804::2004
@@ -67,11 +69,22 @@ Speed     7.3 MB/s
 
 Each bar starts when its phase began, so you can see where the time went. The slowest phase is bold.
 
-Redirects are summarized in one line each, followed by the breakdown of the final response. Use `--verbose` (`-v`) to see the full breakdown of every redirect:
+Redirects are summarized in one line each, followed by the breakdown of the final response.
+
+### Verbose output
+
+Use `--verbose` (`-v`) for the full details of every request, redirects included:
 
 ```sh
 pulse -v google.com
 ```
+
+Below each chart, it adds:
+
+- **Timing**: when each phase started and its exact duration
+- **Connection**: local and remote addresses, whether the connection was reused, and every resolved IP
+- **TLS**: version, cipher suite, ALPN protocol, and the certificate's subject, issuer, names and expiry
+- **Response**: exact size, transfer speed, and all response headers
 
 ## License
 
