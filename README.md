@@ -62,7 +62,7 @@ Server                      ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆�
 Transfer                                         ▆     2.4ms    3%
 
 Address   142.250.193.228:443
-Resolved  142.250.193.228, 2404:6800:4001:804::2004
+Resolved  1 IPv4, 1 IPv6 (-v to list)
 Security  TLS 1.3 · AES_128_GCM_SHA256
 Speed     7.3 MB/s
 ```

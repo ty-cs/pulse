@@ -106,7 +106,7 @@ func formatSummary(r *Result) string {
 		detail("Address", r.RemoteAddr)
 	}
 	if len(r.ResolvedIPs) > 1 {
-		detail("Resolved", strings.Join(r.ResolvedIPs, ", "))
+		detail("Resolved", countIPs(r.ResolvedIPs)+dimStyle.Render(" (-v to list)"))
 	}
 	if r.TLSVersion != 0 {
 		detail("Security", fmt.Sprintf("%s · %s", tls.VersionName(r.TLSVersion),
@@ -117,6 +117,25 @@ func formatSummary(r *Result) string {
 	}
 
 	return b.String()
+}
+
+// countIPs summarizes the addresses, because a host can resolve to too many to list on one line.
+func countIPs(ips []string) string {
+	v6 := 0
+	for _, ip := range ips {
+		if strings.Contains(ip, ":") {
+			v6++
+		}
+	}
+	v4 := len(ips) - v6
+	switch {
+	case v6 == 0:
+		return fmt.Sprintf("%d IPv4", v4)
+	case v4 == 0:
+		return fmt.Sprintf("%d IPv6", v6)
+	default:
+		return fmt.Sprintf("%d IPv4, %d IPv6", v4, v6)
+	}
 }
 
 // FormatHops formats a chain of requests with one line for each.

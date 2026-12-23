@@ -33,7 +33,7 @@ Server                      ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆�
 Transfer                                         ▆     2.4ms    3%
 
 Address   142.250.193.228:443
-Resolved  142.250.193.228, 2404:6800:4001:804::2004
+Resolved  1 IPv4, 1 IPv6 (-v to list)
 Security  TLS 1.3 · AES_128_GCM_SHA256
 Speed     7.3 MB/s
 `
@@ -76,6 +76,22 @@ func TestFormatBarStaysInBounds(t *testing.T) {
 			if ansi.StringWidth(bar) != 20 || !strings.Contains(bar, "▆") {
 				t.Errorf("formatBar(%+v, %v) = %q", p, total, bar)
 			}
+		}
+	}
+}
+
+func TestCountIPs(t *testing.T) {
+	tests := []struct {
+		ips  []string
+		want string
+	}{
+		{[]string{"1.1.1.1", "2.2.2.2"}, "2 IPv4"},
+		{[]string{"::1", "fe80::1%en0"}, "2 IPv6"},
+		{[]string{"1.1.1.1", "::1", "::2"}, "1 IPv4, 2 IPv6"},
+	}
+	for _, tt := range tests {
+		if got := countIPs(tt.ips); got != tt.want {
+			t.Errorf("countIPs(%v) = %q, want %q", tt.ips, got, tt.want)
 		}
 	}
 }
